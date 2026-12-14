@@ -1427,7 +1427,7 @@ function shinkansenCars(s, mids){            // 先頭車 + 中間車 + うし�
   return cs;
 }
 const XTRAINS = {
-  futsuu:     { weight:1, sec:4.5, sound:soundFutsuu, make:function(){
+  futsuu:     { weight:2, sec:4.5, sound:soundFutsuu, make:function(){
                   const c = pickOne(FUTSUU_COLORS);           // 8しょくの どれか(3りょう × 2)
                   return { name:'🚃 でんしゃ', cars:[car(c, 1.2), car(c, 1.2)] }; } },
   shinkansen: { weight:1, sec:3.0, sound:soundShinkansen, fast:true, make:function(){
@@ -1438,9 +1438,11 @@ const XTRAINS = {
   kamotsu:    { weight:1, sec:7.0, sound:soundKamotsu, make:function(){
                   const w = car('train_kamotsu_ressya_kamotsu', 1.0);
                   return { name:'🚛 かもつれっしゃ', cars:[car('train_kamotsu_ressya', 1.1), w, w, w] }; } },
+  aoi:        { weight:0.6, sec:4.5, sound:soundFutsuu, make:function(){   // あおい でんしゃ だけの わく(だいたい 10かいに 1かい)
+                  return { name:'🔵 あおい でんしゃ', cars:[car('train5_blue', 1.2), car('train5_blue', 1.2)] }; } },
   romen:      { weight:1, sec:5.5, sound:soundChinchin, make:function(){
                   return { name:'🚋 ろめんでんしゃ', cars:[car('train_toyama_light_rail_transit', 1.3)] }; } },
-  doctor:     { weight:0.4, sec:3.4, sound:soundDoctor, fast:true, make:function(){   // レア(だいたい 14かいに 1かい)
+  doctor:     { weight:0.2, sec:3.4, sound:soundDoctor, fast:true, make:function(){   // とても レア(だいたい 30かいに 1かい)
                   return { name:'✨ ドクターイエロー', cars:shinkansenCars({ head:'doctoryellow', mid:'doctoryellow_chukan' }, 3) }; } }
 };
 function pickXtrain(){
