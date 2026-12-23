@@ -120,6 +120,23 @@
     border:4px solid #52B788; background:#52B788; color:#fff;
     animation:pop .35s both;
   }
+  /* ===== ↩ 1つだけ もどす(おとな用・ながおし)。☰⚙ と おなじく うすく。おしている あいだ まるが ひろがる ===== */
+  .undo {
+    position:absolute; top:0; right:0; z-index:4;      /* 「しゅうてん!」の おおいよりも まえ */
+    width:44px; height:44px; padding:11px; border-radius:50%;
+    appearance:none; border:none; background:none; color:#8A7A5C; opacity:.55; cursor:pointer; touch-action:none;
+  }
+  .undo svg { position:relative; display:block; width:22px; height:22px; }
+  .undo::before { content:''; position:absolute; inset:3px; border-radius:50%; background:#E9DFC8; transform:scale(0); }
+  .undo.hold, .undo.tip { opacity:1; }
+  .undo.hold::before { transform:scale(1); transition:transform .8s linear; }
+  .undo.tip::after {
+    content:'ながおしで\A 1つ もどる'; white-space:pre; text-align:center;
+    position:absolute; right:42px; top:2px; padding:5px 10px; border-radius:12px;
+    background:#4A4A4A; color:#fff; font:inherit; font-size:13px; font-weight:700; line-height:1.3; pointer-events:none;
+  }
+  .card .undo { top:2px; right:4px; }
+  .card.state-todo .undo { display:none; }
   .step.bounce { animation:bounce .4s; }
   .step.wiggle { animation:wiggle .3s; }
   @keyframes pop    { 0%{transform:scale(0)} 60%{transform:scale(1.25)} 100%{transform:scale(1)} }
@@ -824,16 +841,65 @@ ensureIconV3();
 // ================= 効果音(Web Audioで生成・音源ファイル不要) =================
 // ▼ 音の種類はGO_SOUNDS/DONE_SOUNDSに追加すれば設定画面の選択肢が増える。ファンファーレはplayFanfareの中身を変更
 let ac = null;
+let renderCtx = null;              // おんがくを 波形に かきだす あいだだけ つかう(renderWave)
 function audio(){
+  if (renderCtx) return renderCtx;
   if (!ac || ac.state === 'closed') ac = new (window.AudioContext || window.webkitAudioContext)();
   if (ac.state === 'suspended') ac.resume();
   return ac;
 }
+// ----- うらでも きえない 再生(おんがく・こもりうた・アナウンス) -----
+// iPhone は Web Audio を、ほかの アプリを ひらくと とめる。音の ファイルを <audio> で ながせば そのまま つづく。
+// iPhone では <audio> の 音量を かえられないので、音量は 波形に かけておく。みじかい 効果音は いままでどおり Web Audio
+const RATE = 44100;
+const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+function wavUrl(d, gain, times){    // 波形(1ch) → WAV の ばしょ。times = なんかい つなげるか
+  const n = d.length, b = new ArrayBuffer(44 + n * times * 2), v = new DataView(b), o = new Int16Array(b, 44);
+  const w = function(p, str){ for (let i = 0; i < str.length; i++) v.setUint8(p + i, str.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * times * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * times * 2, true);
+  for (let i = 0; i < n; i++) o[i] = Math.max(-1, Math.min(1, d[i] * gain)) * 32767;
+  for (let k = 1; k < times; k++) o.copyWithin(n * k, 0, n);
+  return URL.createObjectURL(new Blob([b], { type:'audio/wav' }));
+}
+function bgPlayer(){
+  const el = new Audio(); el.preload = 'auto';
+  let url = null, onEnd = null, opened = false;
+  function go(){ const p = el.play(); if (p) p.then(function(){ opened = true; }).catch(function(){ opened = false; }); }   // まだ さわっていない → つぎの タップで open() が ならす
+  function done(){ const f = onEnd; onEnd = null; if (url && f) f(); }
+  el.addEventListener('ended', done); el.addEventListener('error', done);
+  const me = {
+    el:el,
+    open:function(){               // タップの なかで よぶ(iPhone は いちど タップで ならした ものしか あとから ならせない)
+      if (opened || !el.paused) return;
+      if (url){ go(); return; }
+      const mu = wavUrl(new Float32Array(2205), 0, 1);
+      el.loop = false; el.src = mu;
+      const p = el.play(); if (p) p.then(function(){ opened = true; if (!url) el.pause(); }).catch(function(){});
+      setTimeout(function(){ URL.revokeObjectURL(mu); }, 3000);
+    },
+    play:function(u, loop, at, end){
+      me.stop();
+      url = u; onEnd = end || null; el.loop = !!loop; el.src = u;
+      if (at) el.addEventListener('loadedmetadata', function(){ if (url === u) el.currentTime = at % el.duration; }, { once:true });
+      go();
+    },
+    stop:function(){
+      onEnd = null; if (!url) return;
+      el.pause(); URL.revokeObjectURL(url); url = null; el.removeAttribute('src');
+    },
+    resume:function(){ if (url && el.paused && !el.ended) go(); },   // でんわ や ほかの アプリに とめられていたら つづきから
+    has:function(){ return !!url; }
+  };
+  return me;
+}
+const voiceP = bgPlayer(), musicP = bgPlayer();
 function tone(freq, when, dur, type, vol, dest){   // destを指定すると専用バス(音楽用)に出せる
   const a = audio(), t = a.currentTime + when;
   const o = a.createOscillator(), g = a.createGain();
   o.type = type || 'sine'; o.frequency.value = freq;
   const v = (vol == null ? 1 : vol) * state.volume * 0.5;
+  g.gain.value = 0;                                 // きまりの 1 のままだと、鳴りはじめに 一瞬「プチッ」と いう
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(v, t + 0.02);
   g.gain.exponentialRampToValueAtTime(0.001, t + dur);
@@ -847,6 +913,7 @@ function sweep(f1, f2, when, dur, type, vol){       // 音の高さを f1→f2 �
   o.frequency.setValueAtTime(f1, t);
   o.frequency.exponentialRampToValueAtTime(f2, t + dur);
   const v = (vol == null ? 1 : vol) * state.volume * 0.5;
+  g.gain.value = 0;
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(v, t + 0.05);
   g.gain.setValueAtTime(v, t + dur * 0.7);
@@ -925,17 +992,6 @@ function playFanfare(){          // ぜんぶできた!のファンファーレ
 // ▼ 新しい曲を増やしたいときはMUSIC_TRACKSに追加すれば設定画面の選択肢が増える
 //    (数字は下のSCALE配列の音階番号。nullは休符。drumは'k'=太鼓、'c'=手拍子、'.'=休み)
 const SCALE = [261.63,293.66,329.63,392.00,440.00,523.25,587.33,659.25,783.99,880.00]; // ドレミソラの2オクターブ(不協和音にならない音階)
-// 音楽専用の出力バス。停止ボタンでここを消音すれば予約済みの音もまとめて止まる
-// (効果音は別経路なので影響なし)
-let musicGain = null;
-function musicBus(){
-  const a = audio();
-  if (!musicGain || musicGain.context !== a){   // 画面復帰でcontextを作り直した後も自動で張り直す
-    musicGain = a.createGain();
-    musicGain.connect(a.destination);
-  }
-  return musicGain;
-}
 function noiseBurst(when, dur, vol, dest){          // 手拍子・パチパチ用の「サッ」というノイズ音
   const a = audio(), t = a.currentTime + when;
   const n = Math.max(1, Math.floor(a.sampleRate * dur));
@@ -945,6 +1001,7 @@ function noiseBurst(when, dur, vol, dest){          // 手拍子・パチパチ�
   const src = a.createBufferSource(); src.buffer = buf;
   const g = a.createGain();
   const v = vol * state.volume * 0.5;
+  g.gain.value = 0;                                 // tone と おなじ(「プチッ」を ふせぐ)
   g.gain.setValueAtTime(v, t);
   g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   src.connect(g); g.connect(dest || a.destination);
@@ -1015,8 +1072,7 @@ const MUSIC_TRACKS = {
     )                                                      // 64拍 × 0.22秒 = 14.1秒
   }
 };
-function playMusicLoop(track){
-  const bus = musicBus();
+function playMusicLoop(track, bus){
   const beat = track.beat;
   track.pattern.forEach(function(deg, i){                   // ブラス風メロディ(のこぎり波+3度下のハモリ)
     if (deg == null) return;
@@ -1031,35 +1087,50 @@ function playMusicLoop(track){
   });
   return track.pattern.length * beat;
 }
-let musicTimer = null;
 let musicPlaying = false;
+let musicNow = null;                          // いま ながしている 曲 { title, sec, draw, loop }
+let musicGen = 0;
+function renderWave(sec, draw){               // 曲を 波形に かきだす。おわりから はみだした のこりは あたまに たす(くりかえしの つなぎめが とぎれない)
+  const n = Math.round(sec * RATE), off = new OfflineCtx(1, n + RATE, RATE);
+  renderCtx = off;
+  try{ draw(off.destination); } finally { renderCtx = null; }
+  return off.startRendering().then(function(buf){
+    const d = buf.getChannelData(0), out = d.slice(0, n);
+    for (let i = n; i < d.length; i++) out[i - n] += d[i];
+    return out;
+  });
+}
+function runMusic(at){                        // musicNow を いまの 音量で ならす(at = なんびょうめ から)
+  const my = ++musicGen, m = musicNow;
+  if (state.volume <= 0){ musicP.stop(); return; }   // 音量を あげたら ならす
+  renderWave(m.sec, m.draw).then(function(d){
+    if (my !== musicGen || !musicPlaying) return;
+    musicP.play(wavUrl(d, 1, m.loop ? 4 : 1), m.loop, at, m.loop ? null : stopMusic);
+    lockScreen(m);
+  }).catch(function(){ if (my === musicGen) musicPlaying = false; });
+}
+function lockScreen(m){                       // ロック画面・コントロールセンターの なまえと ボタン(うらで ながれている ときに とめられるように)
+  const ms = navigator.mediaSession;
+  if (!ms) return;
+  const set = function(k, f){ try{ ms.setActionHandler(k, f); }catch(e){} };
+  try{ ms.metadata = m ? new MediaMetadata({ title:m.title, artist:'したくアプリ' }) : null; }catch(e){}
+  set('pause', m ? function(){ musicPlaying = false; musicP.el.pause(); } : null);
+  set('play',  m ? function(){ if (musicP.has()){ musicPlaying = true; musicP.resume(); } } : null);
+}
 function stopMusic(){
-  musicPlaying = false;
-  clearTimeout(musicTimer);
-  if (musicGain){                             // 予約済みの音もまとめて消す(これが無いと止めても十数秒鳴り続ける)
-    const old = musicGain;
-    musicGain = null;                         // 次に鳴らすときは新しいバスを作る
-    try{
-      const a = old.context;
-      old.gain.setValueAtTime(old.gain.value, a.currentTime);
-      old.gain.linearRampToValueAtTime(0, a.currentTime + 0.15);   // ブツッと切れないよう0.15秒で消音
-      setTimeout(function(){ try{ old.disconnect(); }catch(e){} }, 300);
-    }catch(e){}
-  }
+  musicPlaying = false; musicNow = null; musicGen++;
+  musicP.stop();
+  lockScreen(null);
 }
 function startMusic(key){
   audio();
   stopMusic();
   state.sound.music = key; save();
+  const track = MUSIC_TRACKS[key] || MUSIC_TRACKS.genki;
   musicPlaying = true;
-  scheduleMusicLoop();
-}
-function scheduleMusicLoop(){
-  if (!musicPlaying) return;
-  if (state.volume <= 0){ musicTimer = setTimeout(scheduleMusicLoop, 1000); return; }  // 音量ゼロの間はスケジュールだけ待機
-  const track = MUSIC_TRACKS[state.sound.music] || MUSIC_TRACKS.genki;
-  const len = playMusicLoop(track);
-  musicTimer = setTimeout(scheduleMusicLoop, len * 1000);
+  musicNow = { title:'おしたくミュージック ' + track.label, sec:track.pattern.length * track.beat, loop:true, draw:function(dest){ playMusicLoop(track, dest); } };
+  musicP.open();
+  runMusic(0);
 }
 
 // ================= カード表示(兄弟ごとに1ページ) =================
@@ -1092,6 +1163,35 @@ function render(){
   buildDots();
   setupObserver();
 }
+// ----- ↩ 1つだけ もどす(まちがえて おしたとき)。こどもが うっかり もどさないように 0.8びょう ながおし -----
+const UNDO_MS = 800;
+function makeUndo(fn){
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'undo'; b.setAttribute('aria-label', '1つ もどす(ながおし)');
+  b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 4 9l5 5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>';
+  let tm = null, tipTm = null;
+  function off(){ clearTimeout(tm); tm = null; b.classList.remove('hold'); }
+  b.addEventListener('pointerdown', function(e){
+    e.preventDefault(); off(); b.classList.remove('tip'); b.classList.add('hold');
+    tm = setTimeout(function(){ off(); audio(); playBack(); fn(); }, UNDO_MS);
+  });
+  b.addEventListener('pointerup', function(){          // みじかく おしただけ → やりかたを 1行だけ だす
+    if (!tm) return;
+    b.classList.add('tip'); clearTimeout(tipTm); tipTm = setTimeout(function(){ b.classList.remove('tip'); }, 1600);
+  });
+  ['pointerup','pointerleave','pointercancel'].forEach(function(ev){ b.addEventListener(ev, off); });
+  return b;
+}
+function playBack(){                  // もどった(ポロッ と さがる)
+  if (state.volume <= 0) return;
+  tone(784, 0, 0.16, 'triangle', 0.5); tone(523, 0.11, 0.26, 'triangle', 0.5);
+}
+function undoCard(ci, itemIdx, card){ // できた → やっている → まだ
+  const it = state.children[ci].items[itemIdx];
+  if (it.status === 'todo') return;
+  it.status = it.status === 'done' ? 'doing' : 'todo'; save();
+  card.className = 'card state-' + it.status;
+}
 function buildCard(it, ci, itemIdx, paletteIdx){
   const card = document.createElement('div');
   card.className = 'card state-' + it.status;
@@ -1113,6 +1213,7 @@ function buildCard(it, ci, itemIdx, paletteIdx){
   done.addEventListener('click', function(){ onDone(ci, itemIdx, card, done); });
 
   card.appendChild(go); card.appendChild(done);
+  card.appendChild(makeUndo(function(){ undoCard(ci, itemIdx, card); }));
   return card;
 }
 function onGo(ci, itemIdx, card, el){
@@ -1167,19 +1268,19 @@ function splitStation(s){          // '👕しゃつきる' → { em:'👕', nam
 //   なければ(⚙で 名前や えきを かえたとき) 端末の よみあげ。作りなおしは tools/make-voice.py
 const VOICE_FILES = {"ご乗車ありがとうございます。この電車は、おきがえせん、ずぼんはく行きです。": "voice/start.mp3","ご乗車ありがとうございます。この電車は、とうえんせん、ほいくえん行きです。": "voice/t-start.mp3","みずき号、ぱじゃまぬぐ駅、とうちゃくです。つぎは〜、おむつかえる〜、おむつかえる〜。": "voice/k0-1.mp3","みずき号、おむつかえる駅、とうちゃくです。つぎは〜、しゃつきる〜、しゃつきる〜。": "voice/k0-2.mp3","みずき号、しゃつきる駅、とうちゃくです。つぎは〜、しゅうてん、ずぼんはく〜、ずぼんはく〜。": "voice/k0-3.mp3","みずき号、しゅうてん、ずぼんはく〜。おきがえ、ぜんぶできました！ご乗車ありがとうございました。": "voice/k0-end.mp3","みずき号、くつしたはく駅、とうちゃくです。つぎは〜、うわぎきる〜、うわぎきる〜。": "voice/t0-1.mp3","みずき号、うわぎきる駅、とうちゃくです。つぎは〜、くつはく〜、くつはく〜。": "voice/t0-2.mp3","みずき号、くつはく駅、とうちゃくです。つぎは〜、へるめっと〜、へるめっと〜。": "voice/t0-3.mp3","みずき号、へるめっと駅、とうちゃくです。つぎは〜、しゅうてん、ふみきり〜、ふみきり〜。": "voice/t0-4.mp3","みずき号、しゅうてん、ふみきり〜。まもなく、でんしゃが とおります。": "voice/t0-end.mp3","みずき号、ほいくえん行き、しゅっぱつ しんこう！いってらっしゃい！": "voice/t0-go.mp3","たつき号、ぱじゃまぬぐ駅、とうちゃくです。つぎは〜、おむつかえる〜、おむつかえる〜。": "voice/k1-1.mp3","たつき号、おむつかえる駅、とうちゃくです。つぎは〜、しゃつきる〜、しゃつきる〜。": "voice/k1-2.mp3","たつき号、しゃつきる駅、とうちゃくです。つぎは〜、しゅうてん、ずぼんはく〜、ずぼんはく〜。": "voice/k1-3.mp3","たつき号、しゅうてん、ずぼんはく〜。おきがえ、ぜんぶできました！ご乗車ありがとうございました。": "voice/k1-end.mp3","たつき号、くつしたはく駅、とうちゃくです。つぎは〜、うわぎきる〜、うわぎきる〜。": "voice/t1-1.mp3","たつき号、うわぎきる駅、とうちゃくです。つぎは〜、くつはく〜、くつはく〜。": "voice/t1-2.mp3","たつき号、くつはく駅、とうちゃくです。つぎは〜、へるめっと〜、へるめっと〜。": "voice/t1-3.mp3","たつき号、へるめっと駅、とうちゃくです。つぎは〜、しゅうてん、ふみきり〜、ふみきり〜。": "voice/t1-4.mp3","たつき号、しゅうてん、ふみきり〜。まもなく、でんしゃが とおります。": "voice/t1-end.mp3","たつき号、ほいくえん行き、しゅっぱつ しんこう！いってらっしゃい！": "voice/t1-go.mp3","ただいま、みずき号の うんちが でました！おめでとうございます！まもなく、きんいろの うんちとっきゅうが とおります！": "voice/u-start.mp3","ただいま、みずき号の うんちが でました！おめでとうございます！まもなく、にじいろの うんちとっきゅうが とおります！": "voice/u-start-niji.mp3","ただいま、みずき号の うんちが でました！おめでとうございます！まもなく、うんち きかんしゃが とおります！": "voice/u-start-sl.mp3","ただいま、みずき号の うんちが でました！おめでとうございます！まもなく、ながーい うんち かもつれっしゃが とおります！": "voice/u-start-kamotsu.mp3","ただいま、みずき号の うんちが でました！おめでとうございます！まもなく、めずらしい ドクターイエローが とおります！": "voice/u-start-doctor.mp3","でんしゃカード、はやぶさ、ゲットです！": "voice/u-card-hayabusa.mp3","でんしゃカード、こまち、ゲットです！": "voice/u-card-komachi.mp3","でんしゃカード、さくら、ゲットです！": "voice/u-card-sakura.mp3","でんしゃカード、かがやき、ゲットです！": "voice/u-card-kagayaki.mp3","でんしゃカード、きかんしゃ、ゲットです！": "voice/u-card-kikansha.mp3","でんしゃカード、かもつれっしゃ、ゲットです！": "voice/u-card-kamotsu.mp3","でんしゃカード、ろめんでんしゃ、ゲットです！": "voice/u-card-romen.mp3","でんしゃカード、あかい でんしゃ、ゲットです！": "voice/u-card-red.mp3","でんしゃカード、きいろい でんしゃ、ゲットです！": "voice/u-card-yellow.mp3","でんしゃカード、みずいろの でんしゃ、ゲットです！": "voice/u-card-skyblue.mp3","でんしゃカード、むらさきの でんしゃ、ゲットです！": "voice/u-card-purple.mp3","でんしゃカード、あおい でんしゃ、ゲットです！": "voice/u-card-blue.mp3","でんしゃカード、はいいろの でんしゃ、ゲットです！": "voice/u-card-gray.mp3","でんしゃカード、オレンジの でんしゃ、ゲットです！": "voice/u-card-orange.mp3","でんしゃカード、みどりの でんしゃ、ゲットです！": "voice/u-card-green.mp3","でんしゃカード、ドクターイエロー、ゲットです！": "voice/u-card-doctor.mp3","おめでとうございます！でんしゃずかん、ぜんぶ そろいました！": "voice/u-comp.mp3","たつき号から、おめでとう！パチパチパチ！": "voice/u-cheer.mp3"};
 const voiceBufs = {};
-let voiceQueue = [], voiceSrc = null, voiceGen = 0;
+let voiceQueue = [], voiceSrc = null, voiceGen = 0;   // voiceSrc = いま ながしているか
 function loadVoice(text){            // 音のファイルを よみこんでおく(おなじ文は 1かいだけ)
   const f = VOICE_FILES[text];
   if (!f) return Promise.resolve(null);
   if (!voiceBufs[f]){
     voiceBufs[f] = fetch(f).then(function(r){ if (!r.ok) throw 0; return r.arrayBuffer(); })
-      .then(function(b){ return new Promise(function(ok, ng){ audio().decodeAudioData(b, ok, ng); }); })
+      .then(function(b){ return new Promise(function(ok, ng){ new OfflineCtx(1, 1, RATE).decodeAudioData(b, ok, ng); }); })
       .catch(function(){ delete voiceBufs[f]; return null; });
   }
   return voiceBufs[f];
 }
-function announce(text, done){       // じゅんばんに ながす(ふたりが つづけて おしても とちゅうで きれない)
-  voiceQueue.push({ text:text, done:done });
+function announce(text, done, owner){   // じゅんばんに ながす(ふたりが つづけて おしても とちゅうで きれない)。owner = だれの 線路の 声か
+  voiceQueue.push({ text:text, done:done, owner:owner });
   if (voiceQueue.length === 1 && !voiceSrc) playNextVoice();
 }
 function playNextVoice(){
@@ -1198,13 +1299,7 @@ function playNextVoice(){
   loadVoice(v.text).then(function(buf){
     if (gen !== voiceGen) return;
     if (buf){
-      const a = audio(), src = a.createBufferSource(), g = a.createGain();
-      src.buffer = buf;
-      g.gain.value = Math.min(1, state.volume + 0.2);
-      src.connect(g); g.connect(a.destination);
-      src.onended = finish;
-      voiceSrc = src;
-      src.start();
+      voiceP.play(wavUrl(buf.getChannelData(0), Math.min(1, state.volume + 0.2), 1), false, 0, finish);
       return;
     }
     if (!('speechSynthesis' in window)){ finish(); return; }
@@ -1219,10 +1314,18 @@ function playNextVoice(){
   });
 }
 function cancelVoice(){              // ページを うつるときは とめる(のこりも すてる)
-  voiceGen++;
-  if (voiceSrc && voiceSrc !== true){ try{ voiceSrc.onended = null; voiceSrc.stop(); }catch(e){} }
-  voiceSrc = null; voiceQueue = [];
+  voiceQueue = [];
+  hushVoice();
+}
+function hushVoice(){                // いま ながれている 1つを とめる
+  voiceGen++; voiceSrc = null;
+  voiceP.stop();
   try{ speechSynthesis.cancel(); }catch(e){}
+}
+function dropVoice(owner){           // その子の ぶんだけ やめる(となりの子の アナウンスは つづける)
+  const now = !!voiceQueue[0] && voiceQueue[0].owner === owner;
+  voiceQueue = voiceQueue.filter(function(v){ return v.owner !== owner; });
+  if (now){ hushVoice(); playNextVoice(); }
 }
 function annStart(lineName, goal){ return 'ご乗車ありがとうございます。この電車は、' + lineName + '、' + goal + '行きです。'; }
 function annStation(name, st, step){ // 「みずき号、ぱじゃまぬぐ駅、とうちゃくです。つぎは〜、おむつかえる〜、おむつかえる〜。」
@@ -1258,13 +1361,16 @@ const LINE_KINDS = {
   touen:  { title:'🚧 とうえんせん', name:'とうえんせん', line:'touen', goal:'ほいくえん' }
 };
 function lineItemOf(c){ return state.children[c.ci].items[c.itemIdx]; }
+function clearLineCols(){           // まえの 線路の つづき(とうちゃく・アナウンス)が あとから でてこないように
+  lineCols.forEach(function(c){ c.gen++; });
+  lineColsEl.innerHTML = ''; lineCols = [];
+}
 function buildLinePage(kind){      // 線路の ページを ひらくたびに ふたりぶんの せんろを つくりなおす(すすみぐあいは のこる)
   lineKind = LINE_KINDS[kind] ? kind : 'okigae';
   preloadTrainImgs();
   const K = LINE_KINDS[lineKind];
   document.getElementById('lineTitle').textContent = K.title;
-  lineColsEl.innerHTML = '';
-  lineCols = [];
+  clearLineCols();
   let anyStart = false;
   state.children.forEach(function(child, ci){
     const col = document.createElement('div'); col.className = 'lcol';
@@ -1304,7 +1410,9 @@ function buildLinePage(kind){      // 線路の ページを ひらくたびに 
     track.appendChild(rail); track.appendChild(stations); track.appendChild(train);
     const go = document.createElement('button'); go.type = 'button'; go.className = 'lgo';
     col.appendChild(track); col.appendChild(go);
-    const c = { ci:ci, itemIdx:itemIdx, col:col, stations:stations, train:train, go:go, moving:false };
+    const c = { ci:ci, itemIdx:itemIdx, col:col, stations:stations, train:train, go:go, moving:false, gen:0 };
+    c.undo = makeUndo(function(){ undoLine(c); });
+    track.appendChild(c.undo);
     lineCols.push(c);
     go.addEventListener('click', function(){ onLineGo(c); });
     markLine(c);
@@ -1332,6 +1440,7 @@ function markLine(c){
   const last = lineKind === 'touen' && step === st.length - 1;     // とうえんせんの さいごは げんかんに ついたら おす
   c.go.textContent = n ? n.em + (last ? ' ついた!' : ' できた!') : '🏁 しゅうてん!';   // 空にすると ボタンが ちぢんで えきの 位置が ずれる
   c.go.disabled = c.moving || !n;
+  c.undo.classList.toggle('hidden', !(step > 0));
 }
 function placeTrain(c, step, animate){
   const row = c.stations.children[step];
@@ -1340,36 +1449,52 @@ function placeTrain(c, step, animate){
   c.train.style.top = (row.offsetTop + row.offsetHeight / 2) + 'px';
   if (!animate){ void c.train.offsetWidth; c.train.style.transition = ''; }
 }
+function undoLine(c){                // 1えき もどる(はしっている とちゅう・しゅうてんの あとでも)
+  const it = lineItemOf(c);
+  if (!(it.step > 0)) return;
+  c.gen++;                           // この子の つづき(とうちゃく・アナウンス・おおきな でんしゃ・ふみきり)を やめる
+  dropVoice(c);
+  crossingQueue = crossingQueue.filter(function(x){ return x !== c; });
+  it.step--; it.status = it.step > 0 ? 'doing' : 'todo'; save();
+  const d = c.col.querySelector('.ldone'); if (d) d.remove();
+  c.moving = false; c.train.classList.remove('moving');
+  placeTrain(c, it.step, true);
+  markLine(c);
+}
 function onLineGo(c){
   if (c.moving) return;
-  audio();
+  audio(); voiceP.open();
+  const my = ++c.gen;                // ↩ で もどしたら この つづきは やめる
   const it = lineItemOf(c), st = it.stations.map(splitStation);
   if ((it.step || 0) >= st.length) return;
   it.step = (it.step || 0) + 1;
-  it.status = 'doing'; save();
-  c.moving = true; c.go.disabled = true;
+  it.status = it.step >= st.length ? 'done' : 'doing'; save();
+  c.moving = true; c.go.disabled = true; c.undo.classList.remove('hidden');
   if (state.volume > 0) playGatan();
   c.train.classList.add('moving');
   placeTrain(c, it.step, true);
   setTimeout(function(){
+    if (my !== c.gen) return;
     c.train.classList.remove('moving');
     c.moving = false;
     playArrive();
     const name = state.children[c.ci].name;
     if (it.step >= st.length){                  // しゅうてん(アナウンスが おわってから おおきな でんしゃ)
-      it.status = 'done'; save();
       markLine(c);
-      if (lineKind === 'touen') setTimeout(function(){ announce(annTouenEnd(name, st), function(){ runCrossing(c); }); }, 900);
-      else setTimeout(function(){ announce(annEnd(name, st), function(){ finishLine(c); }); }, 900);
+      if (lineKind === 'touen') later(function(){ announce(annTouenEnd(name, st), function(){ runCrossing(c); }, c); });
+      else later(function(){ announce(annEnd(name, st), function(){ finishLine(c); }, c); });
     } else {
       markLine(c);
       const text = annStation(name, st, it.step);
-      setTimeout(function(){ announce(text); }, 900);   // チャイムの あとに
+      later(function(){ announce(text, null, c); });
     }
   }, 1800);
+  function later(fn){ setTimeout(function(){ if (my === c.gen) fn(); }, 900); }   // チャイムの あとに
 }
 function finishLine(c){            // おおきな でんしゃ → その子の 列だけ「しゅうてん!」(となりの子は そのまま つづけられる)
+  const my = c.gen;
   bigRun(c.ci, function(){
+    if (my !== c.gen) return;        // はしっている あいだに ↩ で もどした・ページを うつった
     playFanfare();
     spawnConfetti();
     addLineDone(c);
@@ -1772,7 +1897,7 @@ function playClaps(){                // パチパチパチ
   tone(1047, 0.95, 0.2, 'sine', 0.5); tone(1319, 1.05, 0.3, 'sine', 0.5);
 }
 function onUnchi(btn){
-  audio();
+  audio(); voiceP.open();
   if (unchiBusy || unchiLocked){ wiggleEl(btn); return; }    // 1かい おしたら、おとなが ☰ から ひらきなおすまで おやすみ
   unchiBusy = true;
   if (musicPlaying) stopMusic();
@@ -1852,7 +1977,7 @@ function onUnchi(btn){
   }
 }
 function onCheer(ci, box, btn){      // たつきの おめでとう(ちいさい でんしゃ + パチパチ + ほし)
-  audio();
+  audio(); voiceP.open();
   const now = Date.now();
   if (now - cheerAt < 2500){ wiggleEl(btn); return; }   // れんだ しても こえが つみかさならないように
   cheerAt = now;
@@ -1990,30 +2115,24 @@ function playSleepChime(){       // ねんねボタン(しずかな「ぽろん�
   tone(784, 0, 0.6, 'sine', 0.45); tone(587, 0.3, 0.6, 'sine', 0.45); tone(392, 0.6, 1.2, 'sine', 0.45);
 }
 // こもりうた:ゆっくりの5音階。1回(約20秒)ながして しずかに終わる
-const LULLABY = { beat:0.62, times:1, pattern: [
+const LULLABY = { beat:0.62, pattern: [
   7,null,5,null, 6,5,3,null,  4,null,3,null, 2,null,null,null,
   3,null,5,null, 6,null,5,3,  4,3,2,null,    0,null,null,null
 ]};                                                        // 32拍 × 0.62秒 = 19.8秒(暗くなる20秒=#sleepStageのtransitionと そろえる)
-function playLullabyOnce(){
-  const bus = musicBus(), beat = LULLABY.beat;
+function drawLullaby(dest){
+  const beat = LULLABY.beat;
   LULLABY.pattern.forEach(function(deg, i){
     if (deg == null) return;
-    tone(SCALE[deg], i * beat, beat * 1.8, 'sine', 0.4, bus);
-    tone(SCALE[deg] / 2, i * beat, beat * 1.8, 'triangle', 0.15, bus);
+    tone(SCALE[deg], i * beat, beat * 1.8, 'sine', 0.4, dest);
+    tone(SCALE[deg] / 2, i * beat, beat * 1.8, 'triangle', 0.15, dest);
   });
-  return LULLABY.pattern.length * beat;
 }
-function startLullaby(){
+function startLullaby(){                      // stopMusic()で とめられるよう おしたくミュージックと おなじ しくみ
   audio();
   stopMusic();
-  musicPlaying = true;                        // stopMusic()で まとめて止められるよう おしたくミュージックと同じしくみを使う
-  let count = 0;
-  (function loop(){
-    if (!musicPlaying) return;
-    if (count >= LULLABY.times){ stopMusic(); return; }
-    count++;
-    musicTimer = setTimeout(loop, playLullabyOnce() * 1000);
-  })();
+  musicPlaying = true;
+  musicNow = { title:'こもりうた', sec:LULLABY.pattern.length * LULLABY.beat, loop:false, draw:drawLullaby };
+  runMusic(0);
 }
 
 const night = document.getElementById('night');
@@ -2039,7 +2158,7 @@ function buildSleepBtns(){
   });
 }
 function onSleepPress(ci, b){
-  audio();
+  audio(); musicP.open();
   if (sleepPressed[ci]){ b.classList.remove('wiggle'); void b.offsetWidth; b.classList.add('wiggle'); return; }
   sleepPressed[ci] = true;
   b.classList.add('on');
@@ -2162,7 +2281,7 @@ function showMode(mode){
   }
   lineEl.classList.toggle('hidden', mode !== 'okigae' && mode !== 'touen');
   night.classList.toggle('hidden', mode !== 'water' && mode !== 'sleep');
-  if (mode === 'okigae' || mode === 'touen') buildLinePage(mode); else { lineColsEl.innerHTML = ''; lineCols = []; }
+  if (mode === 'okigae' || mode === 'touen') buildLinePage(mode); else clearLineCols();
   if (mode === 'water' || mode === 'sleep'){
     ensureNight();
     sleepStage.classList.add('hidden');
@@ -2181,7 +2300,7 @@ function openMenu(){
   menuEl.classList.remove('hidden');
 }
 menuEl.querySelectorAll('.mbtn').forEach(function(b){
-  b.addEventListener('click', function(){ audio(); menuEl.classList.add('hidden'); showMode(b.dataset.mode); });
+  b.addEventListener('click', function(){ audio(); voiceP.open(); menuEl.classList.add('hidden'); showMode(b.dataset.mode); });
 });
 document.getElementById('menuClose').addEventListener('click', function(){ menuEl.classList.add('hidden'); });
 const menuBtn = document.getElementById('menuBtn');
@@ -2356,7 +2475,7 @@ function buildCupPicker(){
 }
 document.getElementById('add').addEventListener('click', function(){ addRow('😀', '', null, true, false, null); });
 volEl.addEventListener('input', function(){ state.volume = volEl.value / 100; });
-volEl.addEventListener('change', function(){ save(); });
+volEl.addEventListener('change', function(){ save(); if (musicPlaying && musicNow) runMusic(musicP.has() ? musicP.el.currentTime : 0); });   // おんがくは あたらしい 音量で つづきから
 document.getElementById('test').addEventListener('click', function(){ audio(); playSelectedDone(); });
 const resetBtn = document.getElementById('reset');
 resetBtn.addEventListener('click', function(){
@@ -2384,6 +2503,8 @@ document.addEventListener('visibilitychange', function(){
     try{ ac.close(); }catch(e){}
     ac = null;
   }
+  voiceP.resume();                            // アナウンス・おんがくが とめられていたら つづきから
+  if (musicPlaying) musicP.resume();
   if (state.date !== todayStr()){
     state.children.forEach(function(c){ c.items.forEach(resetItem); });
     save(); render();
