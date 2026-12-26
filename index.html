@@ -412,7 +412,7 @@
   #panel {
     position:fixed; inset:0; z-index:100;
     background:#FFF; overflow-y:auto;
-    padding:20px; display:flex; flex-direction:column; gap:16px;
+    padding:20px; display:flex; flex-direction:column; gap:10px;
   }
   #panel h2 { font-size:22px; color:#666; }
   #panel .sec { display:flex; flex-direction:column; gap:8px; }
@@ -466,6 +466,21 @@
   #editor input.st { flex:1 1 100%; font-size:16px; }
   #panel select { font:inherit; font-size:16px; padding:8px; border:2px solid #DDD; border-radius:12px; background:#fff; color:#555; }
   #panel .hint { font-size:13px; color:#AAA; }
+  #musicPicker { display:grid; grid-template-columns:repeat(3, auto); }   /* 6きょくを いつも 2だんに */
+  #panel #musicPicker .chip { padding:12px 6px; }
+  /* おりたたみ(まいにち つかわない 設定) */
+  #panel .fold { border:2px solid #DDD; border-radius:12px; }
+  #panel .fold > summary {
+    list-style:none; cursor:pointer; display:flex; align-items:center; justify-content:space-between;
+    min-height:50px; padding:0 14px; font-size:17px; font-weight:700; color:#555;
+  }
+  #panel .fold > summary::-webkit-details-marker { display:none; }
+  #panel .fold > summary::after {                     /* とじている = 下むき・ひらいている = 上むき の やじるし */
+    content:''; width:9px; height:9px; margin:-5px 4px 0 10px; flex-shrink:0;
+    border:solid #999; border-width:0 3px 3px 0; transform:rotate(45deg);
+  }
+  #panel .fold[open] > summary::after { margin-top:5px; transform:rotate(225deg); }
+  #panel .foldin { display:flex; flex-direction:column; gap:16px; padding:6px 14px 14px; }
 
   /* ===== ページの きりかえ(☰を1びょう長押し → メニュー)。スワイプや ボタンでは ほかの ページに いけない ===== */
   #menuBtn {
@@ -681,57 +696,78 @@
 
 <div id="panel" class="hidden">
   <h2>おとなの設定</h2>
+  <!-- まいにち つかう ものだけ いちばん上に。のこりは おりたたむ(⚙を ひらくたびに ぜんぶ とじる) -->
   <div class="sec">
-    <div class="title">どちらの したく?</div>
-    <div class="childtabs" id="tabs"></div>
-  </div>
-  <div class="sec">
-    <div class="title">やること(えもじ・ことば・しゅるい・オンオフ)</div>
-    <div class="hint">「🚃おきがえせん」「🚧とうえんせん」に すると、えき(「、」で くぎる)を 1つずつ じぶんで すすめる でんしゃに なります。えきの 先頭に えもじを つけられます。とうえんせんは さいごの えきで ふみきりが なります</div>
-    <div id="editor"></div>
-    <button id="add">+ 追加</button>
-  </div>
-  <div class="sec">
-    <div class="title">「やる」の おと(のりもの＝電車はガタンゴトン・飛行機はヒューン)</div>
-    <div class="chiprow" id="goSoundPicker"></div>
-  </div>
-  <div class="sec">
-    <div class="title">「できた」の おと</div>
-    <div class="chiprow" id="doneSoundPicker"></div>
-  </div>
-  <div class="sec">
-    <div class="title">おしたくミュージック(えらぶと ながれます・10〜15びょうで くりかえし)</div>
+    <div class="title">おしたくミュージック(えらぶと ながれます)</div>
     <div class="chiprow" id="musicPicker"></div>
     <button id="musicStop" class="del">■ おんがくを とめる</button>
   </div>
   <div class="sec">
-    <div class="title">音量</div>
-    <div class="volrow">
-      🔈 <input type="range" id="vol" min="0" max="100"> 🔊
-      <button id="test">♪ ためす</button>
-    </div>
-  </div>
-  <div class="sec">
-    <div class="title">🌙 おやすみの おみずの かず(ひとり ぶん)</div>
-    <div class="chiprow" id="cupPicker"></div>
-  </div>
-  <div class="sec">
-    <div class="title">💩 うんちの きろく(あたらしい じゅん)</div>
-    <div class="hint" id="unchiLog"></div>
-    <button id="unchiUndo" class="del">さいごの 1かいを けす(まちがえて おしたとき)</button>
-  </div>
-  <div class="sec">
-    <div class="title">🚽 トイレで まつ あいだの おと(3ぷんで とまります)</div>
-    <div class="chiprow" id="toireSound"></div>
-  </div>
-  <div class="sec">
-    <div class="title">💧 おしっこの きろく(あたらしい じゅん)</div>
-    <div class="hint" id="toireLog"></div>
-    <button id="toireUndo" class="del">さいごの 1かいを けす(まちがえて おしたとき)</button>
-  </div>
-  <div class="sec">
     <button id="reset">チェックを全部リセット</button>
   </div>
+  <details class="fold">
+    <summary>🔊 音量と ボタンの おと</summary>
+    <div class="foldin">
+      <div class="sec">
+        <div class="title">音量</div>
+        <div class="volrow">
+          🔈 <input type="range" id="vol" min="0" max="100"> 🔊
+          <button id="test">♪ ためす</button>
+        </div>
+      </div>
+      <div class="sec">
+        <div class="title">「やる」の おと(のりもの＝電車はガタンゴトン・飛行機はヒューン)</div>
+        <div class="chiprow" id="goSoundPicker"></div>
+      </div>
+      <div class="sec">
+        <div class="title">「できた」の おと</div>
+        <div class="chiprow" id="doneSoundPicker"></div>
+      </div>
+    </div>
+  </details>
+  <details class="fold">
+    <summary>📝 やることを ふやす・なおす</summary>
+    <div class="foldin">
+      <div class="sec">
+        <div class="title">どちらの したく?</div>
+        <div class="childtabs" id="tabs"></div>
+      </div>
+      <div class="sec">
+        <div class="title">やること(えもじ・ことば・しゅるい・オンオフ)</div>
+        <div class="hint">「🚃おきがえせん」「🚧とうえんせん」に すると、えき(「、」で くぎる)を 1つずつ じぶんで すすめる でんしゃに なります。えきの 先頭に えもじを つけられます。とうえんせんは さいごの えきで ふみきりが なります</div>
+        <div id="editor"></div>
+        <button id="add">+ 追加</button>
+      </div>
+    </div>
+  </details>
+  <details class="fold">
+    <summary>🚽 トイレ・うんち(きろくと おと)</summary>
+    <div class="foldin">
+      <div class="sec">
+        <div class="title">💧 おしっこの きろく(あたらしい じゅん)</div>
+        <div class="hint" id="toireLog"></div>
+        <button id="toireUndo" class="del">さいごの 1かいを けす(まちがえて おしたとき)</button>
+      </div>
+      <div class="sec">
+        <div class="title">🚽 トイレで まつ あいだの おと(3ぷんで とまります)</div>
+        <div class="chiprow" id="toireSound"></div>
+      </div>
+      <div class="sec">
+        <div class="title">💩 うんちの きろく(あたらしい じゅん)</div>
+        <div class="hint" id="unchiLog"></div>
+        <button id="unchiUndo" class="del">さいごの 1かいを けす(まちがえて おしたとき)</button>
+      </div>
+    </div>
+  </details>
+  <details class="fold">
+    <summary>🌙 おやすみの おみず</summary>
+    <div class="foldin">
+      <div class="sec">
+        <div class="title">🌙 おやすみの おみずの かず(ひとり ぶん)</div>
+        <div class="chiprow" id="cupPicker"></div>
+      </div>
+    </div>
+  </details>
   <button id="close">保存して とじる</button>
 </div>
 
@@ -2547,7 +2583,9 @@ function openPanel(){
   buildToireSound();
   buildToireLog();
   volEl.value = Math.round(state.volume * 100);
+  panel.querySelectorAll('.fold').forEach(function(d){ d.open = false; });   // ひらくたびに ぜんぶ おりたたむ
   panel.classList.remove('hidden');
+  panel.scrollTop = 0;
 }
 function buildMusicPicker(){
   const container = document.getElementById('musicPicker');
